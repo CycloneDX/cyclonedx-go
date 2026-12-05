@@ -307,6 +307,69 @@ func Test_convertTags(t *testing.T) {
 	})
 }
 
+func TestExternalReferenceTypesIntroducedIn1_6(t *testing.T) {
+	// These types were added in CycloneDX 1.6. Encoding them to an earlier
+	// spec version must rewrite the type to "other" so the document validates.
+	refTypes := []ExternalReferenceType{
+		ERTypeDigitalSignature,
+		ERTypeElectronicSignature,
+		ERTypeRFC9116,
+		ERTypeSourceDistribution,
+	}
+
+	versions := []struct {
+		version   SpecVersion
+		supported bool
+	}{
+		{version: SpecVersion1_2, supported: false},
+		{version: SpecVersion1_3, supported: false},
+		{version: SpecVersion1_4, supported: false},
+		{version: SpecVersion1_5, supported: false},
+		{version: SpecVersion1_6, supported: true},
+		{version: SpecVersion1_7, supported: true},
+	}
+
+	for _, refType := range refTypes {
+		for _, tc := range versions {
+			t.Run(string(refType)+"/"+tc.version.String(), func(t *testing.T) {
+				assert.Equal(t, tc.supported, tc.version.supportsExternalReferenceType(refType))
+
+				bom := NewBOM()
+				bom.Components = &[]Component{{
+					Type:    ComponentTypeLibrary,
+					Name:    "acme",
+					Version: "1.0.0",
+					ExternalReferences: &[]ExternalReference{{
+						URL:  "https://example.com/acme-1.0.0.tar.gz",
+						Type: refType,
+					}},
+				}}
+
+				var buf bytes.Buffer
+				require.NoError(t, NewBOMEncoder(&buf, BOMFileFormatJSON).EncodeVersion(bom, tc.version))
+				assertValidBOM(t, buf.Bytes(), BOMFileFormatJSON, tc.version)
+
+				var decoded BOM
+				require.NoError(t, NewBOMDecoder(bytes.NewReader(buf.Bytes()), BOMFileFormatJSON).Decode(&decoded))
+				require.NotNil(t, decoded.Components)
+				refs := (*decoded.Components)[0].ExternalReferences
+				require.NotNil(t, refs)
+				require.Len(t, *refs, 1)
+
+				want := ERTypeOther
+				if tc.supported {
+					want = refType
+				}
+				assert.Equal(t, want, (*refs)[0].Type)
+				assert.Equal(t, "https://example.com/acme-1.0.0.tar.gz", (*refs)[0].URL)
+				if !tc.supported {
+					assert.NotContains(t, buf.String(), `"`+string(refType)+`"`)
+				}
+			})
+		}
+	}
+}
+
 func Test_convert_stripsFieldsNewerThanTargetSpec(t *testing.T) {
 	// Downgrading a BOM must not leave behind fields that were only introduced
 	// in a later spec version - the resulting document has to validate against

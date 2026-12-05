@@ -795,6 +795,11 @@ func (sv SpecVersion) supportsExternalReferenceType(ert ExternalReferenceType) b
 		ERTypeThreatModel,
 		ERTypeVulnerabilityAssertion:
 		return sv >= SpecVersion1_5
+	case ERTypeDigitalSignature,
+		ERTypeElectronicSignature,
+		ERTypeRFC9116,
+		ERTypeSourceDistribution:
+		return sv >= SpecVersion1_6
 	case ERTypePatent, ERTypePatentFamily, ERTypePatentAssertion, ERTypeCitation:
 		return sv >= SpecVersion1_7
 	}
