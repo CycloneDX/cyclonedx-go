@@ -106,7 +106,9 @@ func (b BOMLink) String() string {
 		return fmt.Sprintf("urn:cdx:%s/%d", strings.TrimPrefix(b.serialNumber, "urn:uuid:"), b.version)
 	}
 
-	return fmt.Sprintf("urn:cdx:%s/%d#%s", strings.TrimPrefix(b.serialNumber, "urn:uuid:"), b.version, url.QueryEscape(b.reference))
+	// Preserve the existing percent escapes, but encode spaces explicitly in a URI fragment.
+	ref := strings.ReplaceAll(url.QueryEscape(b.reference), "+", "%20")
+	return fmt.Sprintf("urn:cdx:%s/%d#%s", strings.TrimPrefix(b.serialNumber, "urn:uuid:"), b.version, ref)
 }
 
 var bomLinkRegex = regexp.MustCompile(`^urn:cdx:(?P<serial>[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12})/(?P<version>[1-9]\d*)(?:#(?P<ref>[\da-zA-Z\-._~%!$&'()*+,;=:@/?]+))?$`)
@@ -133,7 +135,7 @@ func ParseBOMLink(s string) (link BOMLink, err error) {
 
 	ref := ""
 	if len(matches) == 4 {
-		ref, err = url.QueryUnescape(matches[3])
+		ref, err = url.PathUnescape(matches[3])
 		if err != nil {
 			err = fmt.Errorf("failed to unescape reference: %w", err)
 			return

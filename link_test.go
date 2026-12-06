@@ -166,3 +166,25 @@ func TestParseBOMLink(t *testing.T) {
 		}
 	})
 }
+
+func TestBOMLink_FragmentEscaping(t *testing.T) {
+	const prefix = "urn:cdx:50b69bf2-fd4f-400e-9522-43badebb14ca/6#"
+
+	for _, fragment := range []string{"pkg:golang/example@v1.2.3+build", "pkg:golang/example@v1.2.3%2Bbuild"} {
+		t.Run(fragment, func(t *testing.T) {
+			link, err := ParseBOMLink(prefix + fragment)
+			require.NoError(t, err)
+			require.Equal(t, "pkg:golang/example@v1.2.3+build", link.Reference())
+		})
+	}
+
+	t.Run("round trip with a plus and a space", func(t *testing.T) {
+		const ref = "a+b c"
+		link, err := NewBOMLink("urn:uuid:50b69bf2-fd4f-400e-9522-43badebb14ca", 6, Component{BOMRef: ref})
+		require.NoError(t, err)
+		require.Equal(t, prefix+"a%2Bb%20c", link.String())
+		parsed, err := ParseBOMLink(link.String())
+		require.NoError(t, err)
+		require.Equal(t, ref, parsed.Reference())
+	})
+}
