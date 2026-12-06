@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -241,6 +242,96 @@ func TestXmlBOMEncoder_EncodeVersion(t *testing.T) {
 
 			// Compare with snapshot
 			assertValidBOM(t, buf.Bytes(), BOMFileFormatXML, version)
+		})
+	}
+}
+
+func TestAssessorThirdPartyRoundTrip(t *testing.T) {
+	const bomRef = "assessor-1"
+
+	cases := []struct {
+		name        string
+		format      BOMFileFormat
+		input       string
+		wantNil     bool
+		want        bool
+		wantSnippet string
+	}{
+		{
+			name:   "JSONExplicitFalse",
+			format: BOMFileFormatJSON,
+			input: `{"bomFormat":"CycloneDX","specVersion":"1.7","version":1,"declarations":{"assessors":[` +
+				`{"bom-ref":"assessor-1","thirdParty":false}]}}`,
+			wantSnippet: `"thirdParty":false`,
+		},
+		{
+			name:   "JSONExplicitTrue",
+			format: BOMFileFormatJSON,
+			input: `{"bomFormat":"CycloneDX","specVersion":"1.7","version":1,"declarations":{"assessors":[` +
+				`{"bom-ref":"assessor-1","thirdParty":true}]}}`,
+			want:        true,
+			wantSnippet: `"thirdParty":true`,
+		},
+		{
+			name:   "JSONOmitted",
+			format: BOMFileFormatJSON,
+			input: `{"bomFormat":"CycloneDX","specVersion":"1.7","version":1,"declarations":{"assessors":[` +
+				`{"bom-ref":"assessor-1"}]}}`,
+			wantNil: true,
+		},
+		{
+			name:   "XMLExplicitFalse",
+			format: BOMFileFormatXML,
+			input: `<?xml version="1.0"?>` +
+				`<bom xmlns="http://cyclonedx.org/schema/bom/1.7" version="1">` +
+				`<declarations><assessors><assessor bom-ref="assessor-1">` +
+				`<thirdParty>false</thirdParty></assessor></assessors></declarations></bom>`,
+			wantSnippet: "<thirdParty>false</thirdParty>",
+		},
+		{
+			name:   "XMLExplicitTrue",
+			format: BOMFileFormatXML,
+			input: `<?xml version="1.0"?>` +
+				`<bom xmlns="http://cyclonedx.org/schema/bom/1.7" version="1">` +
+				`<declarations><assessors><assessor bom-ref="assessor-1">` +
+				`<thirdParty>true</thirdParty></assessor></assessors></declarations></bom>`,
+			want:        true,
+			wantSnippet: "<thirdParty>true</thirdParty>",
+		},
+		{
+			name:   "XMLOmitted",
+			format: BOMFileFormatXML,
+			input: `<?xml version="1.0"?>` +
+				`<bom xmlns="http://cyclonedx.org/schema/bom/1.7" version="1">` +
+				`<declarations><assessors><assessor bom-ref="assessor-1"></assessor></assessors></declarations></bom>`,
+			wantNil: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var bom BOM
+			require.NoError(t, NewBOMDecoder(strings.NewReader(tc.input), tc.format).Decode(&bom))
+
+			require.NotNil(t, bom.Declarations)
+			require.NotNil(t, bom.Declarations.Assessors)
+			require.Len(t, *bom.Declarations.Assessors, 1)
+			assessor := (*bom.Declarations.Assessors)[0]
+			assert.Equal(t, BOMReference(bomRef), assessor.BOMRef)
+			if tc.wantNil {
+				assert.Nil(t, assessor.ThirdParty)
+			} else {
+				require.NotNil(t, assessor.ThirdParty)
+				assert.Equal(t, tc.want, *assessor.ThirdParty)
+			}
+
+			var buf bytes.Buffer
+			require.NoError(t, NewBOMEncoder(&buf, tc.format).Encode(&bom))
+			if tc.wantSnippet == "" {
+				assert.NotContains(t, buf.String(), "thirdParty")
+			} else {
+				assert.Contains(t, buf.String(), tc.wantSnippet)
+			}
 		})
 	}
 }

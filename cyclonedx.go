@@ -66,7 +66,7 @@ type Annotator struct {
 
 type Assessor struct {
 	BOMRef       BOMReference          `json:"bom-ref,omitempty" xml:"bom-ref,attr,omitempty"`
-	ThirdParty   bool                  `json:"thirdParty,omitempty" xml:"thirdParty,omitempty"`
+	ThirdParty   *bool                 `json:"thirdParty,omitempty" xml:"thirdParty,omitempty"`
 	Organization *OrganizationalEntity `json:"organization,omitempty" xml:"organization,omitempty"`
 }
 
