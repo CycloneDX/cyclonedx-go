@@ -18,6 +18,7 @@
 package cyclonedx
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,9 +26,9 @@ import (
 
 func (ev EnvironmentVariableChoice) MarshalJSON() ([]byte, error) {
 	if ev.Property != nil && *ev.Property != (Property{}) {
-		return json.Marshal(ev.Property)
+		return marshalJSON(ev.Property)
 	} else if ev.Value != "" {
-		return json.Marshal(ev.Value)
+		return marshalJSON(ev.Value)
 	}
 
 	return []byte("{}"), nil
@@ -67,9 +68,9 @@ type mlDatasetChoiceRefJSON struct {
 
 func (dc MLDatasetChoice) MarshalJSON() ([]byte, error) {
 	if dc.Ref != "" {
-		return json.Marshal(mlDatasetChoiceRefJSON{Ref: dc.Ref})
+		return marshalJSON(mlDatasetChoiceRefJSON{Ref: dc.Ref})
 	} else if dc.ComponentData != nil {
-		return json.Marshal(dc.ComponentData)
+		return marshalJSON(dc.ComponentData)
 	}
 
 	return []byte("{}"), nil
@@ -101,7 +102,7 @@ func (dc *MLDatasetChoice) UnmarshalJSON(bytes []byte) error {
 }
 
 func (sv SpecVersion) MarshalJSON() ([]byte, error) {
-	return json.Marshal(sv.String())
+	return marshalJSON(sv.String())
 }
 
 func (sv *SpecVersion) UnmarshalJSON(bytes []byte) error {
@@ -146,7 +147,7 @@ func (tc ToolsChoice) MarshalJSON() ([]byte, error) {
 	}
 
 	if tc.Tools != nil {
-		return json.Marshal(tc.Tools)
+		return marshalJSON(tc.Tools)
 	}
 
 	choiceJSON := toolsChoiceJSON{
@@ -154,7 +155,7 @@ func (tc ToolsChoice) MarshalJSON() ([]byte, error) {
 		Services:   tc.Services,
 	}
 	if choiceJSON.Components != nil || choiceJSON.Services != nil {
-		return json.Marshal(choiceJSON)
+		return marshalJSON(choiceJSON)
 	}
 
 	return []byte(nil), nil
@@ -194,9 +195,9 @@ func (eic EvidenceIdentityChoice) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("either a single identity or an array of identities can be used, but not both")
 	}
 	if eic.Identity != nil {
-		return json.Marshal(eic.Identity)
+		return marshalJSON(eic.Identity)
 	} else if eic.Identities != nil {
-		return json.Marshal(eic.Identities)
+		return marshalJSON(eic.Identities)
 	}
 	return []byte("null"), nil
 }
@@ -227,7 +228,7 @@ func (l License) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("license must have either id or name")
 	}
 	type Alias License
-	return json.Marshal(Alias(l))
+	return marshalJSON(Alias(l))
 }
 
 func (cs CertificateState) MarshalJSON() ([]byte, error) {
@@ -235,9 +236,9 @@ func (cs CertificateState) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("either a predefined or custom certificate state can be used, but not both")
 	}
 	if cs.Predefined != nil {
-		return json.Marshal(cs.Predefined)
+		return marshalJSON(cs.Predefined)
 	} else if cs.Custom != nil {
-		return json.Marshal(cs.Custom)
+		return marshalJSON(cs.Custom)
 	}
 	return []byte("{}"), nil
 }
@@ -270,9 +271,9 @@ func (ce CertificateExtension) MarshalJSON() ([]byte, error) {
 		return nil, fmt.Errorf("either a common or custom certificate extension can be used, but not both")
 	}
 	if ce.Common != nil {
-		return json.Marshal(ce.Common)
+		return marshalJSON(ce.Common)
 	} else if ce.Custom != nil {
-		return json.Marshal(ce.Custom)
+		return marshalJSON(ce.Custom)
 	}
 	return []byte("{}"), nil
 }
@@ -302,15 +303,15 @@ func (ce *CertificateExtension) UnmarshalJSON(data []byte) error {
 
 func (ac AsserterChoice) MarshalJSON() ([]byte, error) {
 	if ac.Organization != nil {
-		return json.Marshal(struct {
+		return marshalJSON(struct {
 			Organization *OrganizationalEntity `json:"organization"`
 		}{Organization: ac.Organization})
 	} else if ac.Individual != nil {
-		return json.Marshal(struct {
+		return marshalJSON(struct {
 			Individual *OrganizationalContact `json:"individual"`
 		}{Individual: ac.Individual})
 	} else if ac.BOMRef != nil {
-		return json.Marshal(struct {
+		return marshalJSON(struct {
 			BOMRef *BOMReference `json:"ref"`
 		}{BOMRef: ac.BOMRef})
 	}
@@ -350,9 +351,9 @@ func (ac *AsserterChoice) UnmarshalJSON(data []byte) error {
 
 func ikev2MarshalJSON(bomRef BOMReference, structured interface{}) ([]byte, error) {
 	if bomRef != "" {
-		return json.Marshal(string(bomRef))
+		return marshalJSON(string(bomRef))
 	}
-	return json.Marshal(structured)
+	return marshalJSON(structured)
 }
 
 func ikev2UnmarshalJSON(data []byte, bomRef *BOMReference, structured interface{}) error {
@@ -414,9 +415,9 @@ func (v *IKEv2Prf) UnmarshalJSON(data []byte) error {
 
 func (pc PatentChoice) MarshalJSON() ([]byte, error) {
 	if pc.Patent != nil {
-		return json.Marshal(pc.Patent)
+		return marshalJSON(pc.Patent)
 	} else if pc.PatentFamily != nil {
-		return json.Marshal(pc.PatentFamily)
+		return marshalJSON(pc.PatentFamily)
 	}
 
 	return []byte("{}"), nil
@@ -458,4 +459,19 @@ var jsonSchemas = map[SpecVersion]string{
 	SpecVersion1_5: "http://cyclonedx.org/schema/bom-1.5.schema.json",
 	SpecVersion1_6: "http://cyclonedx.org/schema/bom-1.6.schema.json",
 	SpecVersion1_7: "http://cyclonedx.org/schema/bom-1.7.schema.json",
+}
+
+// marshalJSON is json.Marshal without HTML escaping.
+//
+// The custom MarshalJSON methods in this file return JSON that the caller's encoder then copies
+// into its output, and the encoder only escapes <, > and & there when SetEscapeHTML(true) is in
+// effect. Escaping already here would make SetEscapeHTML(false) have no effect for these types.
+func marshalJSON(v interface{}) ([]byte, error) {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
