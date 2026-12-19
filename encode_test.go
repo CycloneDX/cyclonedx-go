@@ -244,3 +244,40 @@ func TestXmlBOMEncoder_EncodeVersion(t *testing.T) {
 		})
 	}
 }
+
+// Types with their own MarshalJSON must honour SetEscapeHTML(false) too, not only plain structs.
+func TestJsonBOMEncoder_SetEscapeHTML_customMarshalers(t *testing.T) {
+	newBOM := func() *BOM {
+		bom := NewBOM()
+		bom.Metadata = &Metadata{
+			Tools: &ToolsChoice{Tools: &[]Tool{{Name: "Assembler & Editor"}}},
+			Component: &Component{
+				Type:     ComponentTypeLibrary,
+				Name:     "lib",
+				Licenses: &Licenses{{License: &License{Name: "R&D <license>"}}},
+			},
+		}
+		return bom
+	}
+
+	t.Run("false", func(t *testing.T) {
+		buf := new(bytes.Buffer)
+		encoder := NewBOMEncoder(buf, BOMFileFormatJSON)
+		encoder.SetEscapeHTML(false)
+		require.NoError(t, encoder.Encode(newBOM()))
+
+		assert.Contains(t, buf.String(), `"Assembler & Editor"`)
+		assert.Contains(t, buf.String(), `"R&D <license>"`)
+		assert.NotContains(t, buf.String(), `\u0026`)
+	})
+
+	t.Run("true", func(t *testing.T) {
+		buf := new(bytes.Buffer)
+		encoder := NewBOMEncoder(buf, BOMFileFormatJSON)
+		encoder.SetEscapeHTML(true)
+		require.NoError(t, encoder.Encode(newBOM()))
+
+		assert.Contains(t, buf.String(), `Assembler \u0026 Editor`)
+		assert.Contains(t, buf.String(), `R\u0026D \u003clicense\u003e`)
+	})
+}
