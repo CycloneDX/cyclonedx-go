@@ -18,6 +18,7 @@
 package cyclonedx
 
 import (
+	"bytes"
 	"encoding/xml"
 	"testing"
 
@@ -292,6 +293,144 @@ func TestLicenses_UnmarshalXML(t *testing.T) {
 	licenses = new(Licenses)
 	err = xml.Unmarshal([]byte("<Licenses><somethingElse>expressionValue</somethingElse></Licenses>"), licenses)
 	assert.Error(t, err)
+}
+
+func TestLicenses_MarshalXMLExpressionDetailed(t *testing.T) {
+	t.Run("LicensingOnly", func(t *testing.T) {
+		licenses := Licenses{
+			LicenseChoice{
+				Expression: "Apache-2.0 OR MIT",
+				Licensing: &Licensing{
+					PurchaseOrder: "PO-123",
+				},
+			},
+		}
+		xmlBytes, err := xml.MarshalIndent(licenses, "", "  ")
+		require.NoError(t, err)
+		assert.Equal(t, `<Licenses>
+  <expression-detailed expression="Apache-2.0 OR MIT">
+    <licensing>
+      <purchaseOrder>PO-123</purchaseOrder>
+    </licensing>
+  </expression-detailed>
+</Licenses>`, string(xmlBytes))
+	})
+
+	t.Run("PropertiesOnly", func(t *testing.T) {
+		props := []Property{{Name: "license:category", Value: "permissive"}}
+		licenses := Licenses{
+			LicenseChoice{
+				Expression: "Apache-2.0",
+				Properties: &props,
+			},
+		}
+		xmlBytes, err := xml.MarshalIndent(licenses, "", "  ")
+		require.NoError(t, err)
+		assert.Equal(t, `<Licenses>
+  <expression-detailed expression="Apache-2.0">
+    <properties>
+      <property name="license:category">permissive</property>
+    </properties>
+  </expression-detailed>
+</Licenses>`, string(xmlBytes))
+	})
+}
+
+func TestLicenses_UnmarshalXMLExpressionDetailed(t *testing.T) {
+	licenses := new(Licenses)
+	err := xml.Unmarshal([]byte(`
+<Licenses>
+  <expression-detailed expression="Apache-2.0 OR MIT" acknowledgement="declared" bom-ref="license-choice-1">
+    <details license-identifier="Apache-2.0">
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+    </details>
+    <details license-identifier="MIT">
+      <text content-type="text/plain">MIT text</text>
+    </details>
+    <licensing>
+      <purchaseOrder>PO-123</purchaseOrder>
+      <licenseTypes>
+        <licenseType>perpetual</licenseType>
+      </licenseTypes>
+    </licensing>
+    <properties>
+      <property name="license:category">permissive</property>
+    </properties>
+  </expression-detailed>
+</Licenses>`), licenses)
+	require.NoError(t, err)
+	require.Len(t, *licenses, 1)
+	choice := (*licenses)[0]
+	assert.Equal(t, "Apache-2.0 OR MIT", choice.Expression)
+	assert.Equal(t, "license-choice-1", choice.BOMRef)
+	require.NotNil(t, choice.Acknowledgement)
+	assert.Equal(t, LicenseAcknowledgementDeclared, *choice.Acknowledgement)
+	require.NotNil(t, choice.ExpressionDetails)
+	require.Len(t, *choice.ExpressionDetails, 2)
+	assert.Equal(t, "Apache-2.0", (*choice.ExpressionDetails)[0].LicenseIdentifier)
+	assert.Equal(t, "https://www.apache.org/licenses/LICENSE-2.0", (*choice.ExpressionDetails)[0].URL)
+	assert.Equal(t, "MIT", (*choice.ExpressionDetails)[1].LicenseIdentifier)
+	require.NotNil(t, (*choice.ExpressionDetails)[1].Text)
+	assert.Equal(t, "MIT text", (*choice.ExpressionDetails)[1].Text.Content)
+	require.NotNil(t, choice.Licensing)
+	assert.Equal(t, "PO-123", choice.Licensing.PurchaseOrder)
+	require.NotNil(t, choice.Licensing.LicenseTypes)
+	assert.Equal(t, []LicenseType{LicenseTypePerpetual}, *choice.Licensing.LicenseTypes)
+	require.NotNil(t, choice.Properties)
+	assert.Equal(t, []Property{{Name: "license:category", Value: "permissive"}}, *choice.Properties)
+}
+
+func TestLicenses_ExpressionDetailedRoundTripXML(t *testing.T) {
+	ack := LicenseAcknowledgementConcluded
+	details := []LicenseExpressionDetail{
+		{LicenseIdentifier: "Apache-2.0", URL: "https://www.apache.org/licenses/LICENSE-2.0"},
+		{LicenseIdentifier: "MIT", Text: &AttachedText{Content: "MIT text"}},
+	}
+	props := []Property{{Name: "license:category", Value: "permissive"}}
+	licenses := Licenses{
+		LicenseChoice{
+			Expression:        "Apache-2.0 OR MIT",
+			Acknowledgement:   &ack,
+			BOMRef:            "license-choice-1",
+			ExpressionDetails: &details,
+			Licensing: &Licensing{
+				AltIDs:        &[]string{"Apache-2.0", "MIT"},
+				PurchaseOrder: "PO-123",
+				LicenseTypes:  &[]LicenseType{LicenseTypePerpetual},
+			},
+			Properties: &props,
+		},
+	}
+
+	bom := BOM{
+		SpecVersion: SpecVersion1_7,
+		Version:     1,
+		Components: &[]Component{
+			{Type: ComponentTypeLibrary, Name: "example", Version: "1.0", Licenses: &licenses},
+		},
+	}
+	var buf bytes.Buffer
+	require.NoError(t, NewBOMEncoder(&buf, BOMFileFormatXML).SetPretty(true).EncodeVersion(&bom, SpecVersion1_7))
+	xmlOutput := buf.String()
+	assert.Contains(t, xmlOutput, `<expression-detailed expression="Apache-2.0 OR MIT" acknowledgement="concluded" bom-ref="license-choice-1">`)
+	assert.Less(t,
+		bytes.Index(buf.Bytes(), []byte("<details ")),
+		bytes.Index(buf.Bytes(), []byte("<licensing>")),
+	)
+	assert.Less(t,
+		bytes.Index(buf.Bytes(), []byte("<licensing>")),
+		bytes.Index(buf.Bytes(), []byte("<properties>")),
+	)
+	assert.NotContains(t, xmlOutput, "<expression>")
+
+	var decoded BOM
+	require.NoError(t, NewBOMDecoder(bytes.NewReader(buf.Bytes()), BOMFileFormatXML).Decode(&decoded))
+	require.NotNil(t, decoded.Components)
+	require.Len(t, *decoded.Components, 1)
+	require.NotNil(t, (*decoded.Components)[0].Licenses)
+	require.Len(t, *(*decoded.Components)[0].Licenses, 1)
+	got := (*(*decoded.Components)[0].Licenses)[0]
+	assert.Equal(t, licenses[0], got)
 }
 
 func TestMLDatasetChoice_MarshalXML(t *testing.T) {

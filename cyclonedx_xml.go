@@ -210,6 +210,8 @@ type licenseExpressionDetailedXML struct {
 	Acknowledgement string                       `xml:"acknowledgement,attr,omitempty"`
 	BOMRef          string                       `xml:"bom-ref,attr,omitempty"`
 	Details         []licenseExpressionDetailXML `xml:"details"`
+	Licensing       *Licensing                   `xml:"licensing,omitempty"`
+	Properties      *[]Property                  `xml:"properties>property,omitempty"`
 }
 
 type licenseExpressionDetailXML struct {
@@ -241,19 +243,23 @@ func (l Licenses) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 			if choice.Acknowledgement != nil {
 				ackStr = string(*choice.Acknowledgement)
 			}
-			if choice.ExpressionDetails != nil {
-				// Use expression-detailed element when expressionDetails are present
+			if choice.ExpressionDetails != nil || choice.Licensing != nil || choice.Properties != nil {
+				// Use expression-detailed element when any detailed expression field is present
 				detailed := licenseExpressionDetailedXML{
 					Expression:      choice.Expression,
 					Acknowledgement: ackStr,
 					BOMRef:          choice.BOMRef,
+					Licensing:       choice.Licensing,
+					Properties:      choice.Properties,
 				}
-				for _, d := range *choice.ExpressionDetails {
-					detailed.Details = append(detailed.Details, licenseExpressionDetailXML{
-						LicenseIdentifier: d.LicenseIdentifier,
-						Text:              d.Text,
-						URL:               d.URL,
-					})
+				if choice.ExpressionDetails != nil {
+					for _, d := range *choice.ExpressionDetails {
+						detailed.Details = append(detailed.Details, licenseExpressionDetailXML{
+							LicenseIdentifier: d.LicenseIdentifier,
+							Text:              d.Text,
+							URL:               d.URL,
+						})
+					}
 				}
 				if err := e.EncodeElement(detailed, xml.StartElement{Name: xml.Name{Local: "expression-detailed"}}); err != nil {
 					return err
@@ -311,6 +317,8 @@ func (l *Licenses) UnmarshalXML(d *xml.Decoder, _ xml.StartElement) error {
 				choice := LicenseChoice{
 					Expression: detailed.Expression,
 					BOMRef:     detailed.BOMRef,
+					Licensing:  detailed.Licensing,
+					Properties: detailed.Properties,
 				}
 				if detailed.Acknowledgement != "" {
 					ack := LicenseAcknowledgement(detailed.Acknowledgement)
